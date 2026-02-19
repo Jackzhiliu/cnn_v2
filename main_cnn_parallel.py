@@ -4,6 +4,9 @@ Single-Backbone Parallel Multi-System Training (GPU-Optimized)
 Paper: "Learning Laws for Deep CNNs with Guaranteed Convergence"
 
 Architecture: 1 model7 backbone + 8 auxiliary classifiers
+  - S_0..S_6 auxiliary classifiers exist only for training
+  - S_7's classifier IS the backbone's FC layer (synced every batch)
+  - After training, model7 is a complete, self-contained inference model
 Speed: FASTER than original (1 batched forward vs 8 redundant)
 Correctness: SAME as original (batched forward + per-sample update)
 """
@@ -141,6 +144,7 @@ for epoch in range(N_EPOCHS):
           f'Best per-sys: {[f"{a:.1f}" for a in best_val]}')
 
     # --- Save best model (by average val accuracy) ---
+    # model is complete: conv layers + FC are all up-to-date (S_7 classifier = FC)
     if avg_val > best_avg_val:
         best_avg_val = avg_val
         ckpt_path = os.path.join(FOLDER_e2e, 'best_model.pt')
@@ -168,4 +172,5 @@ print('=' * 50)
 print(f' Done. Total time: {time.time()-t0:.1f}s')
 print(f' Best avg val: {best_avg_val:.2f}%')
 print(f' Best per-system: {best_val}')
+print(f' S_7 classifier == backbone FC: model is complete for inference')
 print('=' * 50)

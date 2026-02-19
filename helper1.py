@@ -231,6 +231,34 @@ def train_all_systems(model, aux_classifiers, systems_config,
                     conv_act.flatten(), slope).reshape(-1, 1)
                 e_conv = (dot * e_co).reshape(conv_out_shape)
 
+                # === Simplified ΔV condition check (paper Eq.20 approx) ===
+                # Matches original inc_solve_2_layer_conv_fc_acce logic:
+                # check at 2nd sample (k==1) whether Lyapunov ΔV > 0,
+                # if so shrink alpha_v/alpha_w by /1.1 until ΔV < 0.
+                if k == 1 and auto:
+                    fil_grad = gain_ * e_conv @ in_matrix.t()
+                    dv = (
+                        -2.0 * (e_f.t() @ e_f) * gain_
+                        + alpha_w[j] * (e_f.t() @ e_f) * gain_ ** 2
+                          * torch.sum(fc_in ** 2)
+                        - 2.0 * (e_f.t() @ e_f) * gain_
+                        + alpha_v[j] * torch.sum(
+                            torch.sum(fil_grad ** 2, dim=0))
+                    )
+                    while dv > 0:
+                        alpha_v[j] = alpha_v[j] / 1.1
+                        alpha_w[j] = alpha_w[j] / 1.1
+                        dv = (
+                            -2.0 * (e_f.t() @ e_f) * gain_
+                            + alpha_w[j] * (e_f.t() @ e_f) * gain_ ** 2
+                              * torch.sum(fc_in ** 2)
+                            - 2.0 * (e_f.t() @ e_f) * gain_
+                            + alpha_v[j] * torch.sum(
+                                torch.sum(fil_grad ** 2, dim=0))
+                        )
+                        if dv < 0:
+                            break
+
                 # Eq.(15): filter update
                 fil_2d[j] += alpha_v[j] * gain_ * e_conv @ in_matrix.t()
 
@@ -245,7 +273,13 @@ def train_all_systems(model, aux_classifiers, systems_config,
         for j in range(J):
             model.set_weights_index(
                 fil_2d[j].reshape(fil_shapes[j]), conv_indices[j])
-            aux_classifiers[j] = fc_w[j]
+            if j == J - 1:
+                # S_{J-1} classifier IS the backbone FC tensor (same object).
+                # In-place copy keeps the reference intact so model.layers[-1]
+                # sees the update automatically — no separate sync needed.
+                aux_classifiers[j].copy_(fc_w[j])
+            else:
+                aux_classifiers[j] = fc_w[j]
 
         # OPT-A: sync to CPU only once (8 syncs vs 512)
         e_norms = [math.sqrt(e_norm_acc[j].item() / max(B, 1))

@@ -1322,13 +1322,24 @@ def build_multi_system(n_classes, train_loader):
                         break
 
     aux_classifiers = []
+    J = len(feat_sizes)
+    fc_layer = model.layers[-1]          # m7's FC: Linear(512, 10, bias=False)
+    fc_weight = fc_layer.weights.weight.data   # shape [n_classes, 512]
+
     for j, fs in enumerate(feat_sizes):
-        w = torch.empty(n_classes, fs, device=DEVICE)
-        nn.init.xavier_uniform_(w)
+        if j == J - 1:
+            # S_{J-1}'s classifier IS the backbone's FC layer — same tensor, not a copy
+            assert fs == fc_weight.shape[1], (
+                f'S_{J-1} feat_dim={fs} != FC weight dim={fc_weight.shape[1]}')
+            w = fc_weight                    # direct reference, NOT clone
+        else:
+            w = torch.empty(n_classes, fs, device=DEVICE)
+            nn.init.xavier_uniform_(w)
         aux_classifiers.append(w)
         sys = SYSTEMS_CONFIG[j]
+        tag = ' ← backbone FC' if j == J - 1 else ''
         print(f'  S_{j}: conv_idx={sys["conv_idx"]}, '
-              f'pool={sys["pool_layer"]}, feat={fs}')
+              f'pool={sys["pool_layer"]}, feat={fs}{tag}')
     return model, aux_classifiers
 
 
