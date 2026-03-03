@@ -1295,9 +1295,44 @@ SYSTEMS_CONFIG = [
 ]
 
 
-def build_multi_system(n_classes, train_loader):
+def load_vgg11_pretrained(model):
+    """Load VGG-11 ImageNet pretrained weights into m7 backbone (conv layers only).
+
+    VGG-11 features conv indices → m7 layers indices:
+      features[0]→layers[0], features[3]→layers[2], features[6]→layers[4],
+      features[8]→layers[5], features[11]→layers[7], features[13]→layers[8],
+      features[16]→layers[10], features[18]→layers[11]
+    """
+    import torchvision.models as models
+
+    vgg11 = models.vgg11(weights='IMAGENET1K_V1')
+    vgg_conv_indices = [0, 3, 6, 8, 11, 13, 16, 18]
+    m7_conv_indices  = [0, 2, 4, 5,  7,  8, 10, 11]
+
+    loaded = 0
+    for vgg_idx, m7_idx in zip(vgg_conv_indices, m7_conv_indices):
+        vgg_w = vgg11.features[vgg_idx].weight.data
+        m7_layer = model.layers[m7_idx]
+        m7_w = m7_layer.weights.weight.data
+        assert vgg_w.shape == m7_w.shape, (
+            f'Shape mismatch at m7[{m7_idx}]: VGG={vgg_w.shape} vs m7={m7_w.shape}')
+        m7_layer.weights.weight.data = vgg_w.to(DEVICE)
+        loaded += 1
+        print(f'  Loaded VGG-11 features[{vgg_idx}] → m7 layers[{m7_idx}]  '
+              f'{list(vgg_w.shape)}')
+
+    print(f'  ✓ {loaded}/8 conv layers initialized from VGG-11 ImageNet weights')
+    print(f'  (FC layer NOT loaded — will be trained by filter learning)')
+    return model
+
+
+def build_multi_system(n_classes, train_loader, pretrained=True):
     """Build single backbone (model7) + 8 auxiliary classifiers."""
     model = m7(n_classes, train_loader)
+
+    if pretrained:
+        print('\n--- Loading ImageNet pretrained weights ---')
+        model = load_vgg11_pretrained(model)
     conv_idx_set = set(sys['conv_idx'] for sys in SYSTEMS_CONFIG)
     feat_sizes = []
 
